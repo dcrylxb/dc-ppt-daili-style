@@ -1,0 +1,17 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+
+# Generated preview / demo outputs
+_visual_qa/
+output/
+*.pptx
+*.tmp
+~$*.pptx
+
+# OS
+.DS_Store
+Thumbs.db
