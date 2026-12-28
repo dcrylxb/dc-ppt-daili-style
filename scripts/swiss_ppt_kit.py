@@ -1,17 +1,23 @@
 # -*- coding: utf-8 -*-
 """
-Direction B — Swiss Institutional Research PPTX Toolkit (JLL × Savills × Goldman Sachs).
-Project-agnostic, 100% native editable PowerPoint vector engine.
+Swiss Institutional Research PPTX Toolkit (Direction B · JLL × Savills × Goldman Sachs).
+Project-agnostic, 100% native editable PowerPoint vector engine with:
+  - Multi-theme support (4 curated institutional presets + WCAG custom brand JSON)
+  - Locked L01-L16 layout tagging for automated pacing & anti-repetition validation
+  - Structured native PowerPoint Presenter View speaker notes (with CFO Q&A Defense)
 
 Usage:
     import sys
     sys.path.insert(0, "/path/to/dc-ppt-daili-style/scripts")
     import swiss_ppt_kit as sk
+    sk.set_theme("jll-crimson")   # or "cbre-emerald", "knight-bronze", "goldman-cobalt", or custom JSON
 """
 from __future__ import annotations
 import os
+import re
 import hashlib
 import tempfile
+from typing import Optional, Sequence, List, Dict, Any
 from PIL import Image, ImageOps
 from pptx import Presentation
 from pptx.util import Inches, Pt
@@ -19,6 +25,8 @@ from pptx.dml.color import RGBColor
 from pptx.enum.shapes import MSO_SHAPE
 from pptx.enum.text import PP_ALIGN, MSO_ANCHOR
 from pptx.oxml.xmlchemy import OxmlElement
+
+import swiss_theme as _st
 
 # ── Slide Geometry (16:9 Swiss Grid) ─────────────────────────────────────────
 SLIDE_W   = 13.333
@@ -31,34 +39,187 @@ FONT_CN   = "Microsoft YaHei"
 _CROP_CACHE = os.path.join(tempfile.gettempdir(), "swiss_institutional_ppt_crop_cache")
 os.makedirs(_CROP_CACHE, exist_ok=True)
 
-# ── Strict Direction B Color Palette ─────────────────────────────────────────
+# ── Registered Layout Registry (L01-L16) ─────────────────────────────────────
+REGISTERED_LAYOUTS: Dict[str, str] = {
+    "L01": "Asymmetric Split Dark Cover",
+    "L02": "Swiss 2x3 Editorial TOC",
+    "L03": "Obsidian Dark Chapter Divider",
+    "L04": "North Star Flagship Data Spread (KPI + Chart + IB Table + Verdict)",
+    "L05": "Twin Data Spread (Dual Charts or 50/50 Twin IB Tables)",
+    "L06": "Unboxed Hairline Multi-Column / Quadrant Summary",
+    "L07": "Native Vector 5-Dot Visual Scorecard Matrix",
+    "L08": "Native Vector Multi-Tower Architectural Elevation Cutaway",
+    "L09": "Compliance & Technical Gate Checklist",
+    "L10": "Waterfall Bridge + Dark Navy Summary Tower",
+    "L11": "Magazine Sharp-Corner Photo Gallery + Engineering Spec",
+    "L12": "Editorial KPI/Table + Full-Height Right Hero Visual",
+    "L13": "Connected Multi-Stage Execution Roadmap / Stop-Loss Stepper",
+    "L14": "Proportional Vector Allocation Bar + Executive Notes",
+    "L15": "Dark Obsidian 3-Column Boardroom Final Verdict",
+    "L16": "Obsidian Dark Executive Closing",
+}
+
+# ── Active Theme State & Module-Level Color Tokens ───────────────────────────
+ACTIVE_THEME_ID: str = _st.DEFAULT_THEME_ID
+_HEX: Dict[str, str] = {}
+
 BG_WHITE        = RGBColor(0xFF, 0xFF, 0xFF)
 BG_TINT         = RGBColor(0xF5, 0xF7, 0xFA)
 BG_CRIMSON_TINT = RGBColor(0xFD, 0xF3, 0xF3)
 BG_EMERALD_TINT = RGBColor(0xEE, 0xF6, 0xF4)
 BG_BRONZE_TINT  = RGBColor(0xFB, 0xF5, 0xEE)
 
-NAVY            = RGBColor(0x0E, 0x1E, 0x36)   # Primary Obsidian Navy
-NAVY_CARD       = RGBColor(0x16, 0x29, 0x45)   # Raised surface on Dark Navy slides
-NAVY_RULE       = RGBColor(0x28, 0x3E, 0x5E)   # Hairline on Dark Navy slides
-STEEL           = RGBColor(0x34, 0x54, 0x7A)   # Secondary Institutional Steel Blue
-MIDBLUE         = RGBColor(0x5B, 0x7C, 0x9F)   # Soft slate blue
-SLATE_LIGHT     = RGBColor(0x94, 0xA3, 0xB8)   # Neutral / baseline
-RULE_LIGHT      = RGBColor(0xDC, 0xE2, 0xEA)   # 0.5pt Swiss hairline
+NAVY            = RGBColor(0x0E, 0x1E, 0x36)
+NAVY_CARD       = RGBColor(0x16, 0x29, 0x45)
+NAVY_RULE       = RGBColor(0x28, 0x3E, 0x5E)
+STEEL           = RGBColor(0x34, 0x54, 0x7A)
+MIDBLUE         = RGBColor(0x5B, 0x7C, 0x9F)
+SLATE_LIGHT     = RGBColor(0x94, 0xA3, 0xB8)
+RULE_LIGHT      = RGBColor(0xDC, 0xE2, 0xEA)
 
-INK_BODY        = RGBColor(0x33, 0x41, 0x55)   # Body copy
-INK_MUTED       = RGBColor(0x64, 0x74, 0x8B)   # Kickers, captions, footnotes
-INK_WHITE       = RGBColor(0xF8, 0xFA, 0xFC)   # Crisp white on Dark Navy
-INK_DARK_MUTED  = RGBColor(0xA6, 0xB5, 0xC9)   # Secondary copy on Dark Navy
+INK_BODY        = RGBColor(0x33, 0x41, 0x55)
+INK_MUTED       = RGBColor(0x64, 0x74, 0x8B)
+INK_WHITE       = RGBColor(0xF8, 0xFA, 0xFC)
+INK_DARK_MUTED  = RGBColor(0xA6, 0xB5, 0xC9)
 
-CRIMSON         = RGBColor(0xB9, 0x2B, 0x27)   # Primary single accent (<= 7%)
-CRIMSON_LIGHT   = RGBColor(0xE0, 0x5A, 0x52)   # Coral crimson for Dark Navy loss numerals
-EMERALD         = RGBColor(0x1B, 0x5E, 0x53)   # Semantic GO / positive zoning
-BRONZE          = RGBColor(0xA8, 0x76, 0x3E)   # Semantic secondary / tactical zoning
-CHAMPAGNE       = RGBColor(0xD6, 0xB2, 0x78)   # Executive gold strictly for Dark Navy highlights
+CRIMSON         = RGBColor(0xB9, 0x2B, 0x27)
+CRIMSON_LIGHT   = RGBColor(0xE0, 0x5A, 0x52)
+EMERALD         = RGBColor(0x1B, 0x5E, 0x53)
+BRONZE          = RGBColor(0xA8, 0x76, 0x3E)
+CHAMPAGNE       = RGBColor(0xD6, 0xB2, 0x78)
+
+_COLOR_TOKEN_NAMES = [
+    "BG_WHITE", "BG_TINT", "BG_CRIMSON_TINT", "BG_EMERALD_TINT", "BG_BRONZE_TINT",
+    "NAVY", "NAVY_CARD", "NAVY_RULE", "STEEL", "MIDBLUE", "SLATE_LIGHT", "RULE_LIGHT",
+    "INK_BODY", "INK_MUTED", "INK_WHITE", "INK_DARK_MUTED",
+    "CRIMSON", "CRIMSON_LIGHT", "EMERALD", "BRONZE", "CHAMPAGNE",
+]
 
 
-# ── Low-Level Primitives ─────────────────────────────────────────────────────
+def set_theme(theme_ref: str | Dict[str, Any], sync_charts: bool = True) -> str:
+    """Switch active institutional palette (preset ID, JSON path, or dict)."""
+    global ACTIVE_THEME_ID, _HEX
+    theme = _st.load_theme(theme_ref)
+    tokens = theme["tokens"]
+    ACTIVE_THEME_ID = theme.get("id", "custom")
+    _HEX = {k: _st.normalize_hex(v)[1:] for k, v in tokens.items()}
+    g = globals()
+    for name in _COLOR_TOKEN_NAMES:
+        if name in tokens:
+            r, gr, b = _st.hex_to_rgb255(tokens[name])
+            g[name] = RGBColor(r, gr, b)
+    if sync_charts:
+        try:
+            import swiss_chart_kit as sc
+            sc.set_theme(theme)
+        except Exception:
+            pass
+    return ACTIVE_THEME_ID
+
+
+# Initialize default theme immediately on import
+set_theme(_st.DEFAULT_THEME_ID, sync_charts=False)
+
+
+# ── Slide Metadata & Native PowerPoint Presenter Notes ───────────────────────
+_META_LINE_RE = re.compile(r"^\[SWISS-META[^\]]*\]$", re.MULTILINE)
+
+
+def _format_meta_line(layout_id: str, slide_id: str = "", tone: str = "light",
+                      minutes: Optional[float] = None, theme_id: str = "") -> str:
+    parts = [f"layout={layout_id}"]
+    if slide_id:
+        parts.append(f"id={slide_id}")
+    if tone:
+        parts.append(f"tone={tone}")
+    if minutes is not None:
+        parts.append(f"minutes={minutes:.1f}")
+    parts.append(f"theme={theme_id or ACTIVE_THEME_ID}")
+    return "[SWISS-META | " + " | ".join(parts) + "]"
+
+
+def _read_notes_text(slide) -> str:
+    try:
+        if slide.has_notes_slide and slide.notes_slide.notes_text_frame:
+            return slide.notes_slide.notes_text_frame.text or ""
+    except Exception:
+        pass
+    return ""
+
+
+def tag_slide_layout(slide, layout_id: str, slide_id: str = "", tone: str = "light",
+                     minutes: Optional[float] = None):
+    """Attach locked L01-L16 layout metadata to a slide's native notes block."""
+    if layout_id not in REGISTERED_LAYOUTS:
+        raise ValueError(f"Unregistered layout_id {layout_id!r}. Valid IDs: {sorted(REGISTERED_LAYOUTS.keys())}")
+    meta_line = _format_meta_line(layout_id, slide_id=slide_id, tone=tone, minutes=minutes)
+    existing = _read_notes_text(slide).strip()
+    if _META_LINE_RE.search(existing):
+        updated = _META_LINE_RE.sub(meta_line, existing)
+    elif existing:
+        updated = f"{existing}\n\n---\n{meta_line}"
+    else:
+        updated = meta_line
+    tf = slide.notes_slide.notes_text_frame
+    tf.text = updated
+    return slide
+
+
+def add_speaker_notes(slide,
+                      purpose: str,
+                      talking_points: Sequence[str],
+                      transition: str = "",
+                      minutes: Optional[float] = None,
+                      qna_defense: str = "",
+                      layout_id: str = "",
+                      slide_id: str = "",
+                      tone: str = ""):
+    """Write structured boardroom Presenter View notes into PowerPoint's native notes pane."""
+    existing = _read_notes_text(slide)
+    old_meta = _META_LINE_RE.search(existing)
+    inferred_layout = layout_id
+    inferred_id = slide_id
+    inferred_tone = tone
+    if old_meta:
+        mtxt = old_meta.group(0)
+        if not inferred_layout:
+            m = re.search(r"layout=([A-Z0-9]+)", mtxt)
+            inferred_layout = m.group(1) if m else ""
+        if not inferred_id:
+            m = re.search(r"id=([^|\]]+)", mtxt)
+            inferred_id = m.group(1).strip() if m else ""
+        if not inferred_tone:
+            m = re.search(r"tone=([^|\]]+)", mtxt)
+            inferred_tone = m.group(1).strip() if m else "light"
+
+    lines: List[str] = []
+    if purpose:
+        lines.append(f"【本页目的】{purpose}")
+    if minutes is not None:
+        lines.append(f"【建议时长】{minutes:.1f} 分钟")
+    if talking_points:
+        lines.append("【核心讲述要点】")
+        for idx, pt in enumerate(talking_points, 1):
+            lines.append(f"  {idx}. {pt}")
+    if transition:
+        lines.append(f"【衔接下一页】{transition}")
+    if qna_defense:
+        lines.append(f"【股东会 / CFO 追问预案】{qna_defense}")
+
+    if inferred_layout:
+        meta_line = _format_meta_line(
+            inferred_layout, slide_id=inferred_id,
+            tone=inferred_tone or "light", minutes=minutes
+        )
+        lines.append("---")
+        lines.append(meta_line)
+
+    tf = slide.notes_slide.notes_text_frame
+    tf.text = "\n".join(lines)
+    return slide
+
+
+# ── Low-Level Primitives (Dynamic Active-Theme Resolution) ───────────────────
 def new_swiss_prs() -> Presentation:
     prs = Presentation()
     prs.slide_width = Inches(SLIDE_W)
@@ -66,11 +227,16 @@ def new_swiss_prs() -> Presentation:
     return prs
 
 
-def add_swiss_slide(prs: Presentation, bg_color: RGBColor = BG_WHITE):
+def add_swiss_slide(prs: Presentation, bg_color: Optional[RGBColor] = None,
+                    layout_id: str = "", slide_id: str = "", tone: str = ""):
+    bg = BG_WHITE if bg_color is None else bg_color
     slide = prs.slides.add_slide(prs.slide_layouts[6])
     fill = slide.background.fill
     fill.solid()
-    fill.fore_color.rgb = bg_color
+    fill.fore_color.rgb = bg
+    inferred_tone = tone or ("dark" if bg == NAVY else "light")
+    if layout_id:
+        tag_slide_layout(slide, layout_id, slide_id=slide_id, tone=inferred_tone)
     return slide
 
 
@@ -106,17 +272,18 @@ def add_oval(slide, x, y, w, h, fill_color=None, line_color=None, line_pt=1.0):
     return sh
 
 
-def add_hline(slide, x, y, w, color=RULE_LIGHT, pt=0.6):
-    return add_rect(slide, x, y, w, max(0.008, pt / 72.0), fill_color=color)
+def add_hline(slide, x, y, w, color=None, pt=0.6):
+    return add_rect(slide, x, y, w, max(0.008, pt / 72.0), fill_color=RULE_LIGHT if color is None else color)
 
 
-def add_vline(slide, x, y, h, color=RULE_LIGHT, pt=0.6):
-    return add_rect(slide, x, y, max(0.008, pt / 72.0), h, fill_color=color)
+def add_vline(slide, x, y, h, color=None, pt=0.6):
+    return add_rect(slide, x, y, max(0.008, pt / 72.0), h, fill_color=RULE_LIGHT if color is None else color)
 
 
-def add_textbox(slide, x, y, w, h, text, size_pt=10.0, color=INK_BODY,
+def add_textbox(slide, x, y, w, h, text, size_pt=10.0, color=None,
                 bold=False, align=PP_ALIGN.LEFT, valign=MSO_ANCHOR.TOP,
                 line_spacing=1.22, font_name=FONT_CN):
+    col = INK_BODY if color is None else color
     tb = slide.shapes.add_textbox(Inches(x), Inches(y), Inches(w), Inches(h))
     tf = tb.text_frame
     tf.word_wrap = True
@@ -131,7 +298,7 @@ def add_textbox(slide, x, y, w, h, text, size_pt=10.0, color=INK_BODY,
         r.font.name = font_name
         r.font.size = Pt(size_pt)
         r.font.bold = bold
-        r.font.color.rgb = color
+        r.font.color.rgb = col
     return tb
 
 
@@ -177,10 +344,13 @@ def _set_cell_border(cell, side, color_hex=None, pt=0.6):
     tcPr.append(ln)
 
 
-def _crop_cover_image(src_path: str, target_w: float, target_h: float) -> str:
+def _crop_cover_image(src_path: str, target_w: float, target_h: float,
+                      centering=(0.5, 0.5)) -> str:
     if not os.path.exists(src_path):
         return src_path
-    hkey = hashlib.md5(f"{os.path.abspath(src_path)}_{os.path.getmtime(src_path)}_{target_w:.2f}x{target_h:.2f}".encode()).hexdigest()[:14]
+    hkey = hashlib.md5(
+        f"{os.path.abspath(src_path)}_{os.path.getmtime(src_path)}_{target_w:.2f}x{target_h:.2f}_{centering}".encode()
+    ).hexdigest()[:14]
     out_p = os.path.join(_CROP_CACHE, f"{hkey}.jpg")
     if os.path.exists(out_p):
         return out_p
@@ -188,7 +358,7 @@ def _crop_cover_image(src_path: str, target_w: float, target_h: float) -> str:
         im = im.convert("RGB")
         px_w = max(400, int(target_w * 200))
         px_h = max(240, int(target_h * 200))
-        fitted = ImageOps.fit(im, (px_w, px_h), method=Image.Resampling.LANCZOS, centering=(0.5, 0.5))
+        fitted = ImageOps.fit(im, (px_w, px_h), method=Image.Resampling.LANCZOS, centering=centering)
         fitted.save(out_p, "JPEG", quality=92)
     return out_p
 
@@ -203,7 +373,7 @@ def add_swiss_header(slide, kicker: str, title: str,
                 size_pt=9.2, color=INK_DARK_MUTED if dark else INK_MUTED, valign=MSO_ANCHOR.MIDDLE)
     add_textbox(slide, SLIDE_W - MARGIN_R - 3.8, 0.34, 3.8, 0.24, wordmark,
                 size_pt=8.8, color=INK_DARK_MUTED if dark else INK_MUTED, align=PP_ALIGN.RIGHT, valign=MSO_ANCHOR.MIDDLE)
-    t_sz = 19.0 if len(title) > 36 else (19.5 if len(title) > 33 else 20.5)
+    t_sz = 18.8 if len(title) > 36 else (19.5 if len(title) > 33 else 20.5)
     add_textbox(slide, MARGIN_L, 0.66, CONTENT_W, 0.48, title,
                 size_pt=t_sz, color=INK_WHITE if dark else NAVY, bold=True, valign=MSO_ANCHOR.MIDDLE)
     add_hline(slide, MARGIN_L, 1.22, CONTENT_W, color=NAVY_RULE if dark else RULE_LIGHT, pt=0.6)
@@ -220,7 +390,7 @@ def add_swiss_footnote(slide, text: str, dark: bool = False):
 # ==============================================================================
 def add_open_kpi_strip(slide, items, y: float = 1.38, h: float = 0.94,
                        x: float = MARGIN_L, w: float = CONTENT_W, bottom_rule: bool = True):
-    """items: list of (big_val, label, is_crimson)"""
+    """items: list of (big_val, label, is_accent)"""
     n = len(items)
     cw = w / float(n)
     for i, (val, lbl, is_red) in enumerate(items):
@@ -251,6 +421,8 @@ def add_ib_table(slide, x: float, y: float, w: float, h: float,
     highlight_rows = set(highlight_rows or [])
     right_cols     = set(right_cols or [])
     crimson_cells  = set(crimson_cells or [])
+    navy_hex = _HEX.get("NAVY", "0E1E36")
+    rule_hex = _HEX.get("RULE_LIGHT", "DCE2EA")
     ty, th = y, h
     if title:
         add_textbox(slide, x, y, w, 0.30, title, size_pt=11.5, color=NAVY, bold=True, valign=MSO_ANCHOR.MIDDLE)
@@ -276,8 +448,8 @@ def add_ib_table(slide, x: float, y: float, w: float, h: float,
         cell.vertical_anchor = MSO_ANCHOR.MIDDLE
         cell.margin_left = cell.margin_right = Inches(0.08)
         cell.margin_top = cell.margin_bottom = Inches(0.04)
-        _set_cell_border(cell, "lnT", "0E1E36", 1.5)
-        _set_cell_border(cell, "lnB", "0E1E36", 0.85)
+        _set_cell_border(cell, "lnT", navy_hex, 1.5)
+        _set_cell_border(cell, "lnB", navy_hex, 0.85)
         _set_cell_border(cell, "lnL", None)
         _set_cell_border(cell, "lnR", None)
         p = cell.text_frame.paragraphs[0]
@@ -299,7 +471,7 @@ def add_ib_table(slide, x: float, y: float, w: float, h: float,
             _set_cell_border(cell, "lnT", None)
             _set_cell_border(cell, "lnL", None)
             _set_cell_border(cell, "lnR", None)
-            _set_cell_border(cell, "lnB", "0E1E36" if is_last else "DCE2EA", 1.25 if is_last else 0.5)
+            _set_cell_border(cell, "lnB", navy_hex if is_last else rule_hex, 1.25 if is_last else 0.5)
             p = cell.text_frame.paragraphs[0]
             p.alignment = PP_ALIGN.RIGHT if c_idx in right_cols else PP_ALIGN.LEFT
             p.line_spacing = 1.15
@@ -312,12 +484,13 @@ def add_ib_table(slide, x: float, y: float, w: float, h: float,
 
 
 # ==============================================================================
-# 4. EDITORIAL VERDICT, HAIRLINE NOTES, SEAMLESS CHART & SHARP PHOTO
+# 4. EDITORIAL VERDICT, HAIRLINE NOTES, SEAMLESS CHART, PHOTO & STEPPER
 # ==============================================================================
 def add_editorial_verdict(slide, x: float, y: float, w: float, h: float,
-                          lead: str, body: str, accent: RGBColor = CRIMSON, font_size: float = 9.2):
+                          lead: str, body: str, accent: Optional[RGBColor] = None, font_size: float = 9.2):
+    acc = CRIMSON if accent is None else accent
     add_rect(slide, x, y, w, h, fill_color=BG_TINT)
-    add_rect(slide, x, y, 0.055, h, fill_color=accent)
+    add_rect(slide, x, y, 0.055, h, fill_color=acc)
     add_rich_paragraph(
         slide, x + 0.18, y + 0.08, w - 0.30, h - 0.16,
         [(f"{lead}：", font_size, NAVY, True), (body, font_size, INK_BODY, False)],
@@ -326,7 +499,7 @@ def add_editorial_verdict(slide, x: float, y: float, w: float, h: float,
 
 
 def add_editorial_notes_stack(slide, x: float, y: float, w: float, h: float, items, num_prefix: bool = False):
-    """items: list of (kicker_or_num, headline, body, is_crimson)"""
+    """items: list of (kicker_or_num, headline, body, is_accent)"""
     n = len(items)
     gap = 0.16
     slot_h = (h - gap * (n - 1)) / float(n)
@@ -365,18 +538,19 @@ def add_seamless_chart(slide, x: float, y: float, w: float, h: float,
 
 
 def add_editorial_photo(slide, x: float, y: float, w: float, h: float,
-                        img_path: str, caption: str = "", tag: str = "", accent_crimson: bool = False):
+                        img_path: str, caption: str = "", tag: str = "",
+                        accent_crimson: bool = False, centering=(0.5, 0.42)):
     cap_h = 0.28 if caption else 0.0
     ph = max(0.5, h - cap_h)
     if img_path and os.path.exists(img_path):
-        slide.shapes.add_picture(_crop_cover_image(img_path, w, ph), Inches(x), Inches(y),
-                                 width=Inches(w), height=Inches(ph))
+        slide.shapes.add_picture(_crop_cover_image(img_path, w, ph, centering=centering),
+                                 Inches(x), Inches(y), width=Inches(w), height=Inches(ph))
     else:
         add_rect(slide, x, y, w, ph, fill_color=BG_TINT, line_color=RULE_LIGHT, line_pt=0.6)
     if tag:
         tw = min(w - 0.16, max(1.05, len(tag) * 0.135 + 0.28))
         add_rect(slide, x, y, tw, 0.26, fill_color=CRIMSON if accent_crimson else NAVY)
-        add_textbox(slide, x + 0.08, y, tw - 0.16, 0.26, tag, size_pt=8.0, color=BG_WHITE, bold=True, valign=MSO_ANCHOR.MIDDLE)
+        add_textbox(slide, x + 0.08, y, tw - 0.16, 0.26, tag, size_pt=8.0, color=INK_WHITE, bold=True, valign=MSO_ANCHOR.MIDDLE)
     if caption:
         add_textbox(slide, x, y + ph + 0.04, w, 0.24, caption, size_pt=8.2, color=INK_MUTED, valign=MSO_ANCHOR.MIDDLE)
 
@@ -401,12 +575,56 @@ def add_proportional_split_bar(slide, x: float, y: float, w: float, h: float,
         sx += sw + gap
 
 
+def add_stage_stepper(slide, x: float, y: float, w: float, h: float, stages):
+    """L13 Connected Multi-Stage Execution Roadmap / Stop-Loss Stepper.
+    stages: list of dict:
+      {"phase": "PHASE 01 · D1-D30", "title": str, "hero_metric": str,
+       "bullets": [str, ...], "gate": str, "is_accent": bool}
+    """
+    n = len(stages)
+    arrow_w = 0.26
+    cw = (w - arrow_w * (n - 1)) / float(n)
+    gate_h = 0.62
+    for i, st in enumerate(stages):
+        cx = x + i * (cw + arrow_w)
+        is_acc = bool(st.get("is_accent"))
+        hdr_col = CRIMSON if is_acc else NAVY
+        add_rect(slide, cx, y, cw, 0.065, fill_color=hdr_col)
+        add_textbox(slide, cx, y + 0.14, cw, 0.24, st["phase"], size_pt=8.4, color=hdr_col, bold=True)
+        add_textbox(slide, cx, y + 0.38, cw, 0.34, st["title"], size_pt=11.5, color=NAVY, bold=True)
+        if st.get("hero_metric"):
+            add_textbox(slide, cx, y + 0.78, cw, 0.44, st["hero_metric"], size_pt=18.5,
+                        color=CRIMSON if is_acc else STEEL, bold=True, valign=MSO_ANCHOR.MIDDLE)
+            body_y = y + 1.30
+        else:
+            body_y = y + 0.84
+        add_hline(slide, cx, body_y, cw, color=RULE_LIGHT, pt=0.65)
+        bullets = st.get("bullets", [])
+        body_h = h - (body_y - y) - gate_h - 0.24
+        b_step = body_h / max(1, len(bullets))
+        for j, btxt in enumerate(bullets):
+            by = body_y + 0.10 + j * b_step
+            if j > 0:
+                add_hline(slide, cx, by - 0.04, cw, color=RULE_LIGHT, pt=0.45)
+            add_textbox(slide, cx, by, cw, max(0.32, b_step - 0.08), f"· {btxt}",
+                        size_pt=8.7, color=INK_BODY, line_spacing=1.24)
+        if st.get("gate"):
+            gy = y + h - gate_h
+            add_rect(slide, cx, gy, cw, gate_h, fill_color=BG_CRIMSON_TINT if is_acc else BG_TINT)
+            add_rect(slide, cx, gy, 0.05, gate_h, fill_color=hdr_col)
+            add_textbox(slide, cx + 0.14, gy + 0.06, cw - 0.20, gate_h - 0.12, st["gate"],
+                        size_pt=8.2, color=NAVY, bold=True, valign=MSO_ANCHOR.MIDDLE, line_spacing=1.20)
+        if i < n - 1:
+            add_textbox(slide, cx + cw, y + 0.34, arrow_w, 0.42, "→", size_pt=14.0,
+                        color=SLATE_LIGHT, bold=True, align=PP_ALIGN.CENTER, valign=MSO_ANCHOR.MIDDLE)
+
+
 # ==============================================================================
 # 5. DE-TABLIFICATION VISUAL ENGINES (SCORECARD / COMPLIANCE / ELEVATION / TOWERS)
 # ==============================================================================
 def add_visual_scorecard(slide, x: float, y: float, w: float, h: float,
                          col_headers, groups, max_bar_val: float = 6.5):
-    """Native Vector Dot-Scorecard + Proportional Horizontal Mini-Bars."""
+    """L07 Native Vector Dot-Scorecard + Proportional Horizontal Mini-Bars."""
     cx_grp, w_grp = x, 0.62
     cx_name, w_name = x + 0.72, 1.62
     cx_dem,  w_dem  = cx_name + w_name + 0.06, 1.05
@@ -466,7 +684,7 @@ def add_visual_scorecard(slide, x: float, y: float, w: float, h: float,
 
 
 def add_compliance_gates(slide, x: float, y: float, w: float, h: float, gates, col_headers=None):
-    """gates: [(num, title, req, current, status_txt, status_col, status_tint), ...]"""
+    """L09 gates: [(num, title, req, current, status_txt, status_col, status_tint), ...]"""
     gy, gh = y, h
     if col_headers:
         add_textbox(slide, x + 0.56, y, 1.48, 0.24, col_headers[0], size_pt=8.4, color=INK_MUTED, bold=True)
@@ -495,9 +713,7 @@ def add_compliance_gates(slide, x: float, y: float, w: float, h: float, gates, c
 
 def add_navy_summary_tower(slide, x: float, y: float, w: float, h: float,
                            kicker: str, hero_val: str, rows, footer_note: str):
-    """Full-height Obsidian Navy executive breakdown panel paired beside a Waterfall chart.
-    rows: [(name, value_str, sublabel, is_gold), ...]
-    """
+    """L10 Full-height Dark Summary Tower paired beside a Waterfall chart."""
     add_rect(slide, x, y, w, h, fill_color=NAVY)
     add_rect(slide, x, y, w, 0.065, fill_color=CRIMSON)
     add_textbox(slide, x + 0.24, y + 0.16, w - 0.48, 0.22, kicker, size_pt=8.4, color=CHAMPAGNE, bold=True)
@@ -514,7 +730,7 @@ def add_navy_summary_tower(slide, x: float, y: float, w: float, h: float,
         add_textbox(slide, x + 0.24, my, w - 1.85, 0.22, mn, size_pt=8.4, color=INK_WHITE, bold=True)
         v_col = CHAMPAGNE if is_gold else (INK_DARK_MUTED if str(mv).startswith("-") else INK_WHITE)
         add_textbox(slide, x + w - 1.56, my, 1.32, 0.22, mv, size_pt=8.8, color=v_col, bold=True, align=PP_ALIGN.RIGHT)
-        add_textbox(slide, x + 0.24, my + 0.21, w - 0.48, max(0.18, step - 0.23), ms, size_pt=7.4, color=INK_DARK_MUTED)
+        add_textbox(slide, x + 0.24, my + 0.21, w - 0.48, max(0.18, step - 0.23), ms, size_pt=7.5, color=INK_DARK_MUTED)
 
     add_hline(slide, x + 0.24, y + h - 0.90, w - 0.48, color=CHAMPAGNE, pt=0.75)
     add_textbox(slide, x + 0.24, y + h - 0.80, w - 0.48, 0.72, footer_note,
@@ -522,9 +738,7 @@ def add_navy_summary_tower(slide, x: float, y: float, w: float, h: float,
 
 
 def add_dark_verdict_columns(slide, columns, resolution_lead: str, resolution_body: str):
-    """Obsidian Navy 3-Column Boardroom Final Verdict Slide (use with bg_color=NAVY & dark=True header).
-    columns: [(title, status_tag, hero_val, sub_label, is_winner, [(k, v), ...]), ...]
-    """
+    """L15 Dark Obsidian 3-Column Boardroom Final Verdict."""
     n = len(columns)
     gap = 0.28
     vcw = (CONTENT_W - gap * (n - 1)) / float(n)
@@ -562,17 +776,9 @@ def add_dark_verdict_columns(slide, columns, resolution_lead: str, resolution_bo
 
 
 def add_elevation_diagram(slide, max_floors: int, ticks, buildings, base_layers, axis_zones):
-    """Generalized Native Vector Multi-Building Architectural Floor Cutaway Builder!
-    buildings: list of dict:
-      {"title": str, "title_crimson": bool, "width_ratio": float, "floors": int,
-       "lowrise_label_above": str|None,
-       "bands": [(floor_span, text, fill_rgb, text_rgb, border_rgb_or_None), ...]}  # top to bottom
-    base_layers: [(tag_text, tag_rgb, body_text, bg_rgb), ...]
-    axis_zones: [(label, ...)]  # 3 zone labels
-    """
+    """L08 Generalized Native Vector Multi-Building Architectural Floor Cutaway Builder."""
     base_y, top_y = 5.42, 1.98
     fh = (base_y - top_y) / float(max_floors)
-    # Left Floor Scale
     scale_x = MARGIN_L + 0.36
     add_vline(slide, scale_x, top_y, base_y - top_y, color=SLATE_LIGHT, pt=0.75)
     for fl in ticks:
@@ -615,17 +821,15 @@ def add_elevation_diagram(slide, max_floors: int, ticks, buildings, base_layers,
             cur_y += seg_h + 0.04
         cx += bw + gap
 
-    # Continuous Horizontal Base Layers
     add_hline(slide, bx - 0.10, base_y, avail_w + 0.20, color=NAVY, pt=1.5)
     for idx_l, (tag_t, tag_col, body_t, row_bg) in enumerate(base_layers):
         ly = base_y + 0.06 + idx_l * 0.48
         add_rect(slide, bx, ly, avail_w, 0.42, fill_color=row_bg, line_color=RULE_LIGHT, line_pt=0.75)
         add_rect(slide, bx, ly, 1.25, 0.42, fill_color=tag_col)
-        add_textbox(slide, bx, ly, 1.25, 0.42, tag_t, size_pt=8.8, color=BG_WHITE, bold=True, align=PP_ALIGN.CENTER, valign=MSO_ANCHOR.MIDDLE)
+        add_textbox(slide, bx, ly, 1.25, 0.42, tag_t, size_pt=8.8, color=INK_WHITE, bold=True, align=PP_ALIGN.CENTER, valign=MSO_ANCHOR.MIDDLE)
         add_textbox(slide, bx + 1.40, ly, avail_w - 1.50, 0.42, body_t, size_pt=8.5, color=NAVY if idx_l == 0 else INK_BODY,
                     bold=(idx_l == 0), valign=MSO_ANCHOR.MIDDLE)
 
-    # Bottom Directional Axis
     if axis_zones:
         ax_y = base_y + 0.06 + len(base_layers) * 0.48 + 0.10
         add_hline(slide, bx, ax_y + 0.12, avail_w, color=SLATE_LIGHT, pt=0.75)
@@ -638,12 +842,13 @@ def add_elevation_diagram(slide, max_floors: int, ticks, buildings, base_layers,
 
 
 # ==============================================================================
-# 6. COVER, TOC, SECTION DIVIDER & CLOSING
+# 6. COVER, TOC, SECTION DIVIDER & CLOSING (AUTO-TAGGED L01 / L02 / L03 / L16)
 # ==============================================================================
 def add_swiss_cover(prs: Presentation, org_kicker: str, part_tag: str, title_lines: str,
-                    subtitle: str, kpis, footer_meta: str, hero_photo: str = "", photo_caption: str = ""):
-    """kpis: list of 4 (value, label) tuples."""
-    s = add_swiss_slide(prs, bg_color=NAVY)
+                    subtitle: str, kpis, footer_meta: str, hero_photo: str = "", photo_caption: str = "",
+                    slide_id: str = "S01"):
+    """L01 Asymmetric Split Dark Cover."""
+    s = add_swiss_slide(prs, bg_color=NAVY, layout_id="L01", slide_id=slide_id, tone="dark")
     add_rect(s, 0.0, 0.0, 0.16, SLIDE_H, fill_color=CRIMSON)
     split_x = 7.42
     if hero_photo and os.path.exists(hero_photo):
@@ -677,9 +882,10 @@ def add_swiss_cover(prs: Presentation, org_kicker: str, part_tag: str, title_lin
 
 
 def add_swiss_toc(prs: Presentation, title: str, parts, verdict_body: str,
-                  footnote: str, wordmark: str = "专项市场研究报告", highlight_indices=(2, 4)):
-    """parts: list of 6 (num, title, subtitle, desc) tuples."""
-    s = add_swiss_slide(prs, bg_color=BG_WHITE)
+                  footnote: str, wordmark: str = "专项市场研究报告",
+                  highlight_indices=(2, 4), slide_id: str = "S02"):
+    """L02 2x3 Swiss Editorial TOC."""
+    s = add_swiss_slide(prs, bg_color=BG_WHITE, layout_id="L02", slide_id=slide_id, tone="light")
     add_swiss_header(s, "CONTENTS  /  报告目录与研究脉络", title, wordmark=wordmark)
     cw, rh = (CONTENT_W - 0.60) / 3.0, 2.02
     for idx, (num, pttl, sub, desc) in enumerate(parts):
@@ -697,12 +903,13 @@ def add_swiss_toc(prs: Presentation, title: str, parts, verdict_body: str,
 
 
 def add_swiss_divider(prs: Presentation, num: str, title: str, subtitle: str,
-                      items, bottom_note: str, wordmark: str = "专项市场研究报告"):
-    s = add_swiss_slide(prs, bg_color=NAVY)
+                      items, bottom_note: str, wordmark: str = "专项市场研究报告", slide_id: str = ""):
+    """L03 Obsidian Dark Chapter Divider."""
+    s = add_swiss_slide(prs, bg_color=NAVY, layout_id="L03", slide_id=slide_id, tone="dark")
     add_rect(s, 0.0, 0.0, 0.14, SLIDE_H, fill_color=CRIMSON)
     add_textbox(s, SLIDE_W - MARGIN_R - 3.8, 0.40, 3.8, 0.24, wordmark, size_pt=8.8, color=INK_DARK_MUTED, align=PP_ALIGN.RIGHT)
-    add_textbox(s, MARGIN_L, 1.05, 2.0, 1.10, num, size_pt=64.0, color=CRIMSON, bold=True)
-    add_rect(s, MARGIN_L, 2.22, 0.85, 0.055, fill_color=CRIMSON)
+    add_textbox(s, MARGIN_L, 1.05, 2.0, 1.10, num, size_pt=64.0, color=CRIMSON_LIGHT, bold=True)
+    add_rect(s, MARGIN_L, 2.22, 0.85, 0.055, fill_color=CRIMSON_LIGHT)
     add_textbox(s, MARGIN_L, 2.42, 11.2, 0.68, title, size_pt=30.0, color=INK_WHITE, bold=True)
     add_textbox(s, MARGIN_L, 3.16, 10.6, 0.44, subtitle, size_pt=12.0, color=INK_DARK_MUTED)
     add_hline(s, MARGIN_L, 3.88, CONTENT_W, color=NAVY_RULE, pt=0.75)
@@ -721,8 +928,9 @@ def add_swiss_divider(prs: Presentation, num: str, title: str, subtitle: str,
 
 
 def add_swiss_closing(prs: Presentation, report_title: str, summary_lines: str,
-                      presenter_footer: str, headline: str = "THANK YOU"):
-    s = add_swiss_slide(prs, bg_color=NAVY)
+                      presenter_footer: str, headline: str = "THANK YOU", slide_id: str = ""):
+    """L16 Obsidian Dark Executive Closing."""
+    s = add_swiss_slide(prs, bg_color=NAVY, layout_id="L16", slide_id=slide_id, tone="dark")
     add_rect(s, 0.0, 0.0, 0.16, SLIDE_H, fill_color=CRIMSON)
     add_hline(s, MARGIN_L, 2.15, CONTENT_W, color=NAVY_RULE, pt=0.6)
     add_textbox(s, MARGIN_L, 2.42, CONTENT_W, 0.96, headline, size_pt=46.0, color=INK_WHITE, bold=True, align=PP_ALIGN.CENTER)

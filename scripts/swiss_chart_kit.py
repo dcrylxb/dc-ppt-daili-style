@@ -1,35 +1,69 @@
 # -*- coding: utf-8 -*-
 """
-Direction B — Seamless Pure-White (#FFFFFF) 300-DPI Matplotlib Chart Primitives.
-Reusable across any commercial real estate, investment banking, or strategy deck.
+Swiss Institutional PPT — Seamless 300-DPI Matplotlib Chart Primitives (MIT).
+Auto-syncs palette & paper background color with `swiss_theme.py` / `swiss_ppt_kit.py`
+so every chart blends invisibly into the slide canvas (white or warm paper).
 """
+from __future__ import annotations
 import os
 import math
+from typing import Dict, Any
 import numpy as np
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 from PIL import Image
 
-plt.rcParams["font.sans-serif"] = ["Microsoft YaHei", "SimHei", "DejaVu Sans"]
-plt.rcParams["axes.unicode_minus"] = False
-plt.rcParams["figure.facecolor"] = "#FFFFFF"
-plt.rcParams["axes.facecolor"]   = "#FFFFFF"
-plt.rcParams["savefig.facecolor"] = "#FFFFFF"
+import swiss_theme as _st
 
+plt.rcParams["font.sans-serif"] = ["Microsoft YaHei", "SimHei", "PingFang SC", "Noto Sans CJK SC", "DejaVu Sans"]
+plt.rcParams["axes.unicode_minus"] = False
+
+C_BG      = "#FFFFFF"
 C_NAVY    = "#0E1E36"
 C_STEEL   = "#34547A"
 C_MIDBLUE = "#5B7C9F"
 C_SLATE   = "#94A3B8"
 C_PALE    = "#CBD5E1"
 C_CRIMSON = "#B92B27"
+C_EMERALD = "#1B5E53"
+C_BRONZE  = "#A8763E"
 C_INK     = "#334155"
 C_MUTED   = "#64748B"
 C_GRID    = "#E8EDF3"
 C_SPINE   = "#CBD5E1"
 
 
+def set_theme(theme_ref: str | Dict[str, Any]) -> str:
+    """Sync chart colors and canvas facecolor with an institutional theme."""
+    global C_BG, C_NAVY, C_STEEL, C_MIDBLUE, C_SLATE, C_PALE, C_CRIMSON
+    global C_EMERALD, C_BRONZE, C_INK, C_MUTED, C_GRID, C_SPINE
+    theme = _st.load_theme(theme_ref)
+    t = theme["tokens"]
+    C_BG      = t["BG_WHITE"]
+    C_NAVY    = t["NAVY"]
+    C_STEEL   = t["STEEL"]
+    C_MIDBLUE = t["MIDBLUE"]
+    C_SLATE   = t["SLATE_LIGHT"]
+    C_PALE    = t.get("SPINE", "#CBD5E1")
+    C_CRIMSON = t["CRIMSON"]
+    C_EMERALD = t["EMERALD"]
+    C_BRONZE  = t["BRONZE"]
+    C_INK     = t["INK_BODY"]
+    C_MUTED   = t["INK_MUTED"]
+    C_GRID    = t.get("GRID", "#E8EDF3")
+    C_SPINE   = t.get("SPINE", "#CBD5E1")
+    plt.rcParams["figure.facecolor"]  = C_BG
+    plt.rcParams["axes.facecolor"]    = C_BG
+    plt.rcParams["savefig.facecolor"] = C_BG
+    return theme.get("id", "custom")
+
+
+set_theme(_st.DEFAULT_THEME_ID)
+
+
 def swiss_ax(ax, grid_axis="y", left_spine=False, bottom_spine=True):
+    ax.set_facecolor(C_BG)
     ax.spines["top"].set_visible(False)
     ax.spines["right"].set_visible(False)
     ax.spines["left"].set_visible(left_spine)
@@ -47,7 +81,7 @@ def swiss_ax(ax, grid_axis="y", left_spine=False, bottom_spine=True):
 
 def save_fig(fig, out_path: str) -> str:
     os.makedirs(os.path.dirname(os.path.abspath(out_path)), exist_ok=True)
-    fig.savefig(out_path, dpi=300, bbox_inches="tight", pad_inches=0.06, facecolor="#FFFFFF")
+    fig.savefig(out_path, dpi=300, bbox_inches="tight", pad_inches=0.06, facecolor=C_BG)
     plt.close(fig)
     return out_path
 
@@ -128,5 +162,6 @@ def build_chart_contact_sheet(chart_paths, out_jpg: str, cols: int = 4) -> str:
         im = Image.open(p).convert("RGB")
         im.thumbnail((tw - 16, th - 16), Image.Resampling.LANCZOS)
         canvas.paste(im, (15 + c * tw + (tw - im.width) // 2, 15 + r * th + (th - im.height) // 2))
+    os.makedirs(os.path.dirname(os.path.abspath(out_jpg)), exist_ok=True)
     canvas.save(out_jpg, "JPEG", quality=88)
     return out_jpg

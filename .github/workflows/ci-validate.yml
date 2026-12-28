@@ -1,0 +1,46 @@
+name: Validate Swiss Institutional PPT Skill
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Audit all 4 curated institutional themes (WCAG 2.1)
+        run: |
+          python scripts/swiss_theme.py list
+          python scripts/swiss_theme.py show jll-crimson
+          python scripts/swiss_theme.py show cbre-emerald
+          python scripts/swiss_theme.py show knight-bronze
+          python scripts/swiss_theme.py show goldman-cobalt
+
+      - name: Test programmatic brand-color generator
+        run: |
+          python scripts/swiss_theme.py brand "#1E40AF" --id ci-blue --out output/ci_brand.json
+
+      - name: Build & validate 8-slide demo across presets and custom brand theme
+        run: |
+          for theme in jll-crimson cbre-emerald knight-bronze goldman-cobalt output/ci_brand.json; do
+            echo "=== Testing theme: $theme ==="
+            python examples/demo_swiss_deck.py --theme "$theme" --out output/ci_deck.pptx
+            python scripts/validate_pptx_deck.py output/ci_deck.pptx \
+              --require-notes --strict-layout --strict --target-minutes 15 \
+              --export-notes-md output/ci_notes.md
+          done

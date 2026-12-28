@@ -1,0 +1,30 @@
+name: Bug Report
+description: Report a layout overflow, chart overlap, theme contrast, or script bug
+labels: ["bug"]
+body:
+  - type: textarea
+    id: summary
+    attributes:
+      label: Bug Description
+      placeholder: Describe what happened vs what you expected.
+    validations:
+      required: true
+  - type: input
+    id: layout_theme
+    attributes:
+      label: Layout ID & Theme Preset
+      placeholder: "e.g., L04 / cbre-emerald"
+  - type: textarea
+    id: validator_output
+    attributes:
+      label: Output from `validate_pptx_deck.py` or `wps_export_audit.py`
+      render: shell
+  - type: dropdown
+    id: os
+    attributes:
+      label: Operating System & Office Engine
+      options:
+        - Windows + WPS Office
+        - Windows + Microsoft PowerPoint
+        - macOS + LibreOffice / Keynote
+        - Linux + LibreOffice

@@ -1,0 +1,18 @@
+name: Feature / New Layout Request
+description: Propose a new institutional layout archetype (L17+), theme preset, or chart primitive
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: use_case
+    attributes:
+      label: Institutional Use Case
+      placeholder: e.g., Real estate site map / multi-quarter absorption matrix / REITs dividend bridge
+    validations:
+      required: true
+  - type: textarea
+    id: visual_spec
+    attributes:
+      label: Proposed Visual Structure (De-Tablified)
+      placeholder: Describe the Swiss grid geometry, native editable elements, and why a table is insufficient.
+    validations:
+      required: true
