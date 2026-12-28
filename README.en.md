@@ -102,6 +102,20 @@ python scripts/wps_export_audit.py output/demo_swiss_institutional_deck.pptx
 
 ---
 
+## 🧭 How to Invoke in Google Antigravity (and Other AI Agents)
+
+> **Skill ID Note**: The GitHub repository is `dc-ppt-daili-style`, while the registered **local Skill name** is **`swiss-institutional-ppt`** (defined in `SKILL.md`).
+
+- **Auto-Discovery Paths**:
+  - **Global (all projects)**: `~/.gemini/config/skills/swiss-institutional-ppt/SKILL.md` (`%USERPROFILE%\.gemini\config\skills\swiss-institutional-ppt\SKILL.md` on Windows)
+  - **Workspace-scoped (higher precedence)**: `<project-root>/.agents/skills/swiss-institutional-ppt/SKILL.md`
+- **How to Trigger in Antigravity**:
+  1. **Explicit Invocation (most reliable)**: Mention `swiss-institutional-ppt` directly in your prompt — e.g. *"Use `swiss-institutional-ppt` with the `cbre-emerald` theme to turn `report.md` into a 15-minute editable boardroom PPTX with speaker notes and CFO Q&A defense."*
+  2. **Semantic Auto-Trigger**: Asking for a *"Direction B Swiss institutional real estate deck / JLL-Savills-Goldman style editable PPTX with 3-line IB tables and de-tablified vector infographics"* automatically activates the skill via Antigravity's progressive disclosure mechanism.
+  3. **Verify Activation**: Confirm the agent reads `skills/swiss-institutional-ppt/SKILL.md` first and runs `validate_pptx_deck.py` + `wps_export_audit.py` before final delivery.
+
+---
+
 ## 🎨 4 Curated Institutional Themes + WCAG Brand Color Generator
 
 | Preset ID | Lineage | Paper / Dark Ink / Accent | Ideal Use Cases |

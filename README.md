@@ -98,6 +98,33 @@ pip install -r .agents/skills/swiss-institutional-ppt/requirements.txt
 
 ---
 
+## 🧭 如何在 Google Antigravity（及其他 AI Agent）中调用本 Skill？
+
+> **重要区分**：本 GitHub 仓库名为 `dc-ppt-daili-style`，但安装到本地后注册的 **Skill 标识名称**为 **`swiss-institutional-ppt`**（由 `SKILL.md` 顶部的 `name: swiss-institutional-ppt` 定义）。
+
+### 1. 安装落盘位置与自动发现机制
+Antigravity 启动新对话时会自动扫描以下目录（无需手动配置 JSON）：
+- **全局生效目录（推荐，本机所有项目通用）**：
+  - Windows：`C:\Users\<你的用户名>\.gemini\config\skills\swiss-institutional-ppt\SKILL.md`
+  - macOS / Linux：`~/.gemini/config/skills/swiss-institutional-ppt/SKILL.md`
+- **工作区专属目录（仅当前项目生效，优先级高于全局）**：
+  - `<项目根目录>\.agents\skills\swiss-institutional-ppt\SKILL.md`
+
+### 2. 在 Antigravity 对话中的 3 种调用方式
+Antigravity 采用**渐进式披露（Progressive Disclosure）**机制，默认只加载 Skill 名称与简介，触发后才会完整读取 `SKILL.md` 及其脚本/规范：
+
+1. **直接点名调用（推荐，100% 精准命中）**：在新对话中直接写出 Skill 名称 `swiss-institutional-ppt`，例如：
+   > “请调用 **`swiss-institutional-ppt`**，使用 `jll-crimson` 主题，把这份《项目市场研究报告.md》制作成 20 分钟向股东会汇报的可编辑 PPTX，并导出《演讲提词本.md》。”
+2. **关键词自然触发（不写英文名也能激活）**：在需求中提到 **“方向 B / 瑞士国际投行研报风 / JLL 仲量联行风 / 高盛三线表 / 去表格化商业地产可编辑 PPT”** 等特征词，Antigravity 会根据 `SKILL.md` 描述自动识别并载入本 Skill。
+3. **指定主题或企业品牌色一键启动**：
+   - 指定内置主题：`使用 swiss-institutional-ppt 的 cbre-emerald 主题做一套长租公寓资管运营汇报`
+   - 指定甲方品牌色：`使用 swiss-institutional-ppt，先按甲方品牌色 #1E40AF 生成通过 WCAG 校验的主题，再出 15 页投研汇报 PPTX`
+
+### 3. 如何确认已经成功调用？
+发送指令后，观察 Agent 的工具调用过程：只要看到它首先读取了 `.../skills/swiss-institutional-ppt/SKILL.md`，并按 **7 问立项 / 版式蓝图 → 财务核账 → 300-DPI 无框出图 → 原生可编辑 PPTX → `validate_pptx_deck.py` + `wps_export_audit.py` 双质检** 顺序推进，即说明已正确激活。
+
+---
+
 ## 🎨 4 套机构预设主题 + WCAG 企业品牌色生成器（v2.0 新增）
 
 拒绝用未经约束的高饱和荧光色毁掉汇报格调！详见 [references/themes.md](references/themes.md)。
